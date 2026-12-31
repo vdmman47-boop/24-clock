@@ -30,6 +30,7 @@ import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.AlarmOff
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -72,6 +73,8 @@ fun AlarmsScreen(
     ringingLabel: String?,
     usePersianDigits: Boolean,
     is12HourMode: Boolean,
+    voiceAssistantEnabled: Boolean = true,
+    activeVoiceProfileName: String = "خودم",
     onSaveAlarm: (AlarmItem) -> Unit,
     onToggleAlarm: (id: String, enabled: Boolean) -> Unit,
     onDeleteAlarm: (id: String) -> Unit,
@@ -273,6 +276,25 @@ fun AlarmsScreen(
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
+                                    if (alarm.speakWithVoiceProfile) {
+                                        Spacer(modifier = Modifier.height(4.dp))
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.RecordVoiceOver,
+                                                contentDescription = "بیدارباش با صدای ضبط‌شده",
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                            Text(
+                                                text = "بیدارباش با صدای «$activeVoiceProfileName»",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                        }
+                                    }
                                 }
 
                                 Switch(
@@ -328,6 +350,8 @@ fun AlarmsScreen(
         AlarmEditorDialog(
             initial = editingAlarm,
             is12HourMode = is12HourMode,
+            voiceAssistantEnabled = voiceAssistantEnabled,
+            activeVoiceProfileName = activeVoiceProfileName,
             onDismiss = { showEditor = false },
             onConfirm = { item ->
                 onRequestNotificationPermission()
@@ -343,6 +367,8 @@ fun AlarmsScreen(
 private fun AlarmEditorDialog(
     initial: AlarmItem?,
     is12HourMode: Boolean,
+    voiceAssistantEnabled: Boolean,
+    activeVoiceProfileName: String,
     onDismiss: () -> Unit,
     onConfirm: (AlarmItem) -> Unit
 ) {
@@ -354,6 +380,7 @@ private fun AlarmEditorDialog(
     )
     var label by remember(initial?.id) { mutableStateOf(initial?.label.orEmpty()) }
     var repeatDays by remember(initial?.id) { mutableStateOf(initial?.repeatDays ?: emptySet()) }
+    var speakWithVoice by remember(initial?.id) { mutableStateOf(initial?.speakWithVoiceProfile ?: false) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -435,6 +462,55 @@ private fun AlarmEditorDialog(
                         }
                     }
                 }
+
+                // Voice wake-up option
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { speakWithVoice = !speakWithVoice }
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.RecordVoiceOver,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = "بیدارباش با صدای ضبط‌شده",
+                                    style = MaterialTheme.typography.titleSmall
+                                )
+                            }
+                            Text(
+                                text = if (voiceAssistantEnabled) {
+                                    "پخش «صبح بخیر» و ساعت با صدای «$activeVoiceProfileName»"
+                                } else {
+                                    "برای پخش، دستیار صوتی را در تب دستیار روشن کنید"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Switch(
+                            checked = speakWithVoice,
+                            onCheckedChange = { speakWithVoice = it },
+                            modifier = Modifier.testTag("alarm_voice_wake_switch")
+                        )
+                    }
+                }
             }
         },
         confirmButton = {
@@ -446,7 +522,8 @@ private fun AlarmEditorDialog(
                         minute = pickerState.minute,
                         label = label.trim(),
                         enabled = true,
-                        repeatDays = repeatDays
+                        repeatDays = repeatDays,
+                        speakWithVoiceProfile = speakWithVoice
                     )
                     onConfirm(saved)
                 },

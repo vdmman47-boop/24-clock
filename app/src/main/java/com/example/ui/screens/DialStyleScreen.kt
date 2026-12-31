@@ -30,18 +30,23 @@ import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ColorLens
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -68,6 +73,7 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.ClockPreferences
 import com.example.model.DialBackground
+import com.example.model.HourlyChimeStyle
 import com.example.ui.clock.Analog24HourClock
 import com.example.ui.components.HandColorPicker
 import com.example.util.PersianCalendarUtil
@@ -90,6 +96,9 @@ fun DialStyleScreen(
     onBezelColorChange: (Long) -> Unit,
     onShowSunArcChange: (Boolean) -> Unit,
     onHourlyChimeChange: (Boolean) -> Unit,
+    onHourlyChimeStyleChange: (HourlyChimeStyle) -> Unit,
+    onHourlyChimeVolumeChange: (Float) -> Unit,
+    onPreviewHourlyChime: () -> Unit,
     onMarketAlertsChange: (Boolean) -> Unit,
     onQuietHoursEnabledChange: (Boolean) -> Unit,
     onQuietStartHourChange: (Int) -> Unit,
@@ -481,6 +490,81 @@ fun DialStyleScreen(
                         testTag = "switch_market_alerts"
                     )
                     if (preferences.hourlyChimeEnabled) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 4.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = "انتخاب صدای بیپ سر ساعت (پیش‌نمایش با لمس)",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                HourlyChimeStyle.entries.forEach { style ->
+                                    FilterChip(
+                                        selected = preferences.hourlyChimeStyle == style,
+                                        onClick = { onHourlyChimeStyleChange(style) },
+                                        label = { Text(style.labelFa) },
+                                        modifier = Modifier
+                                            .height(48.dp)
+                                            .testTag("style_chime_chip_${style.key}")
+                                    )
+                                }
+                            }
+
+                            val chimeVolPct = PersianCalendarUtil.localizeDigits(
+                                "${(preferences.hourlyChimeVolume * 100).toInt()}٪",
+                                preferences.showPersianDigits
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.VolumeUp,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Text(
+                                        text = "بلندی صدای بیپ ($chimeVolPct)",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                IconButton(
+                                    onClick = onPreviewHourlyChime,
+                                    modifier = Modifier.testTag("style_preview_chime_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.PlayArrow,
+                                        contentDescription = "پخش نمونه بیپ",
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
+                            Slider(
+                                value = preferences.hourlyChimeVolume,
+                                onValueChange = onHourlyChimeVolumeChange,
+                                onValueChangeFinished = onPreviewHourlyChime,
+                                valueRange = 0.05f..1.0f,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("style_chime_volume_slider")
+                            )
+                        }
                         StyleToggleRow(
                             title = "ساعات سکوت بیپ سر ساعت",
                             checked = preferences.quietHoursEnabled,
@@ -605,6 +689,23 @@ fun DialStyleScreen(
                             Text("2×2", maxLines = 1)
                         }
                     }
+
+                    FilledTonalButton(
+                        onClick = { onPinWidgetClick(WidgetSize.VOICE_MIC) },
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("style_pin_voice_widget_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Mic,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("افزودن ویجت میکروفون دستیار صوتی")
+                    }
                 }
             }
 
@@ -645,7 +746,7 @@ fun DialStyleScreen(
                         }
                         Spacer(modifier = Modifier.width(10.dp))
                         Text(
-                            text = "سازنده برنامه: Vahidrum v1.2.1",
+                            text = "سازنده برنامه: Vahidrum v1.2.2",
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                             color = MaterialTheme.colorScheme.onSurface
                         )

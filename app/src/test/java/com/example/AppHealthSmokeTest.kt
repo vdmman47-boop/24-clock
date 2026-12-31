@@ -29,7 +29,7 @@ class AppHealthSmokeTest {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
                 assertNotNull(activity)
-                assertEquals("24", activity.getString(R.string.app_name))
+                assertEquals("ساعت ۲۴", activity.getString(R.string.app_name))
             }
         }
     }

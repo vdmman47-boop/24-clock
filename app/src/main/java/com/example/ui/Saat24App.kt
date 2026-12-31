@@ -20,14 +20,18 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import android.content.pm.PackageManager
+import androidx.core.content.ContextCompat
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Alarm
 import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Schedule
@@ -50,10 +54,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.model.WorldZone
@@ -63,22 +70,32 @@ import com.example.ui.screens.AlarmsScreen
 import com.example.ui.screens.DialStyleScreen
 import com.example.ui.screens.MainClockScreen
 import com.example.ui.screens.PersianCalendarScreen
+import com.example.ui.screens.VoiceAssistantScreen
 import com.example.ui.screens.WorldZonesScreen
 import com.example.ui.theme.Saat24Theme
+import com.example.widget.WidgetSize
 
 @Composable
-fun Saat24App(viewModel: ClockViewModel = viewModel()) {
+fun Saat24App(
+    openVoiceRequestId: Int = 0,
+    viewModel: ClockViewModel = viewModel(),
+    voiceViewModel: VoiceAssistantViewModel = viewModel()
+) {
+    val context = LocalContext.current
     val prefs by viewModel.preferences.collectAsStateWithLifecycle()
     val alarms by viewModel.alarms.collectAsStateWithLifecycle()
     val calendarNotes by viewModel.calendarNotes.collectAsStateWithLifecycle()
     val ringingLabel by viewModel.ringingAlarmLabel.collectAsStateWithLifecycle()
     val epochMillis by viewModel.currentTimeMillis.collectAsStateWithLifecycle()
     val currentTab by viewModel.currentTab.collectAsStateWithLifecycle()
+    val hourlyChimeExactAllowed by viewModel.hourlyChimeExactAllowed.collectAsStateWithLifecycle()
+    val voiceState by voiceViewModel.uiState.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
     var showControls by remember { mutableStateOf(false) }
     var showAddSheet by remember { mutableStateOf(false) }
     var editingZone by remember { mutableStateOf<WorldZone?>(null) }
+    var pendingMicAction by remember { mutableStateOf<(() -> Unit)?>(null) }
 
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -92,14 +109,77 @@ fun Saat24App(viewModel: ClockViewModel = viewModel()) {
         contract = ActivityResultContracts.RequestPermission()
     ) { /* Gracefully continue whether granted or denied */ }
 
+    val micPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        val action = pendingMicAction
+        pendingMicAction = null
+        if (granted) {
+            action?.invoke()
+        } else {
+            voiceViewModel.onPermissionDenied()
+        }
+    }
+
+    val ensureMicPermission: (() -> Unit) -> Unit = { onGranted ->
+        val granted = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            onGranted()
+        } else {
+            pendingMicAction = onGranted
+            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+
+    val exportProfileLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/zip")
+    ) { uri ->
+        if (uri != null) {
+            voiceViewModel.exportActiveProfile(uri)
+        }
+    }
+
+    val importProfileLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            voiceViewModel.importProfile(uri)
+        }
+    }
+
     val requestNotificationPermission: () -> Unit = {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
     }
 
+    LaunchedEffect(prefs.zones) {
+        voiceViewModel.updateZones(prefs.zones)
+    }
+
+    LaunchedEffect(openVoiceRequestId) {
+        if (openVoiceRequestId > 0) {
+            viewModel.selectTab(AppTab.VOICE)
+            if (voiceState.assistantEnabled) {
+                ensureMicPermission { voiceViewModel.triggerSingleVoiceListen() }
+            }
+        }
+    }
+
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        viewModel.refreshExactAlarmStatus()
+    }
+
     LaunchedEffect(Unit) {
         viewModel.messages.collect { message ->
+            snackbarHostState.showSnackbar(message)
+        }
+    }
+    LaunchedEffect(Unit) {
+        voiceViewModel.events.collect { message ->
             snackbarHostState.showSnackbar(message)
         }
     }
@@ -168,6 +248,18 @@ fun Saat24App(viewModel: ClockViewModel = viewModel()) {
                                     },
                                     label = { Text("مناطق") },
                                     modifier = Modifier.testTag("nav_tab_zones")
+                                )
+                                NavigationBarItem(
+                                    selected = currentTab == AppTab.VOICE,
+                                    onClick = { viewModel.selectTab(AppTab.VOICE) },
+                                    icon = {
+                                        Icon(
+                                            if (currentTab == AppTab.VOICE) Icons.Rounded.Mic else Icons.Outlined.Mic,
+                                            contentDescription = "دستیار"
+                                        )
+                                    },
+                                    label = { Text("دستیار") },
+                                    modifier = Modifier.testTag("nav_tab_voice")
                                 )
                                 NavigationBarItem(
                                     selected = currentTab == AppTab.ALARMS,
@@ -247,6 +339,17 @@ fun Saat24App(viewModel: ClockViewModel = viewModel()) {
                                     label = { Text("مناطق") }
                                 )
                                 NavigationRailItem(
+                                    selected = currentTab == AppTab.VOICE,
+                                    onClick = { viewModel.selectTab(AppTab.VOICE) },
+                                    icon = {
+                                        Icon(
+                                            if (currentTab == AppTab.VOICE) Icons.Rounded.Mic else Icons.Outlined.Mic,
+                                            contentDescription = "دستیار"
+                                        )
+                                    },
+                                    label = { Text("دستیار") }
+                                )
+                                NavigationRailItem(
                                     selected = currentTab == AppTab.ALARMS,
                                     onClick = { viewModel.selectTab(AppTab.ALARMS) },
                                     icon = {
@@ -298,6 +401,17 @@ fun Saat24App(viewModel: ClockViewModel = viewModel()) {
                                 onOpenStyleTab = { viewModel.selectTab(AppTab.STYLE) },
                                 onPinWidgetClick = { viewModel.requestPinWidget() },
                                  onToggleForexHalos = { viewModel.toggleShowForexHalos() },
+                                onVoiceAssistantClick = {
+                                    if (voiceState.assistantEnabled) {
+                                        ensureMicPermission { voiceViewModel.triggerSingleVoiceListen() }
+                                    } else {
+                                        viewModel.selectTab(AppTab.VOICE)
+                                    }
+                                },
+                                onOpenVoiceTab = { viewModel.selectTab(AppTab.VOICE) },
+                                isAssistantEnabled = voiceState.assistantEnabled,
+                                isVoiceListening = voiceState.isListening,
+                                isVoiceSpeaking = voiceState.isSpeakingTime,
                                 modifier = Modifier.weight(1f)
                             )
 
@@ -321,11 +435,58 @@ fun Saat24App(viewModel: ClockViewModel = viewModel()) {
                                 modifier = Modifier.weight(1f)
                             )
 
+                            AppTab.VOICE -> VoiceAssistantScreen(
+                                uiState = voiceState,
+                                epochMillis = epochMillis,
+                                usePersianDigits = prefs.showPersianDigits,
+                                hourlyChimeEnabled = prefs.hourlyChimeEnabled,
+                                hourlyChimeStyle = prefs.hourlyChimeStyle,
+                                hourlyChimeVolume = prefs.hourlyChimeVolume,
+                                hourlyChimeExactAllowed = hourlyChimeExactAllowed,
+                                onToggleHourlyChime = { viewModel.toggleHourlyChime() },
+                                onSelectHourlyChimeStyle = { viewModel.setHourlyChimeStyle(it) },
+                                onHourlyChimeVolumeChange = { viewModel.setHourlyChimeVolume(it) },
+                                onPreviewHourlyChime = { viewModel.previewHourlyChime() },
+                                onAssistantVolumeChange = { voiceViewModel.setAssistantVolume(it) },
+                                onPinVoiceWidgetClick = { viewModel.requestPinWidget(WidgetSize.VOICE_MIC) },
+                                onRequestExactAlarmRefresh = { viewModel.refreshExactAlarmStatus() },
+                                onToggleAssistantEnabled = { voiceViewModel.setAssistantEnabled(it) },
+                                onToggleSmartQueries = { voiceViewModel.setSmartQueriesEnabled(it) },
+                                onSpeakCurrentTime = { voiceViewModel.speakCurrentTimeNow() },
+                                onSpeakDate = { voiceViewModel.speakDateNow() },
+                                onSpeakMarketStatus = { voiceViewModel.speakMarketStatusNow() },
+                                onStartVoiceQuery = { voiceViewModel.triggerSingleVoiceListen() },
+                                onToggleWakeWord = { voiceViewModel.setWakeWordEnabled(it) },
+                                onToggleSpeakOnHour = { voiceViewModel.setSpeakOnHourEnabled(it) },
+                                onSelectProfile = { voiceViewModel.selectProfile(it) },
+                                onCreateProfile = { voiceViewModel.createProfile(it) },
+                                onRenameProfile = { id, name -> voiceViewModel.renameProfile(id, name) },
+                                onDeleteProfile = { voiceViewModel.deleteProfile(it) },
+                                onExportProfile = {
+                                    val activeName = voiceState.profiles
+                                        .firstOrNull { it.id == voiceState.activeProfileId }
+                                        ?.name?.replace(Regex("\\s+"), "_") ?: "voice"
+                                    exportProfileLauncher.launch("saat24_voice_${activeName}.zip")
+                                },
+                                onImportProfile = {
+                                    importProfileLauncher.launch(arrayOf("application/zip", "application/octet-stream"))
+                                },
+                                onStartRecording = { voiceViewModel.startRecordingClip(it) },
+                                onStopRecording = { voiceViewModel.stopRecordingClip(it) },
+                                onPlayClip = { voiceViewModel.playClip(it) },
+                                onDeleteClip = { voiceViewModel.deleteClip(it) },
+                                onEnsureMicPermission = ensureMicPermission,
+                                modifier = Modifier.weight(1f)
+                            )
+
                             AppTab.ALARMS -> AlarmsScreen(
                                 alarms = alarms,
                                 ringingLabel = ringingLabel,
                                 usePersianDigits = prefs.showPersianDigits,
                                 is12HourMode = prefs.is12HourMode,
+                                voiceAssistantEnabled = voiceState.assistantEnabled,
+                                activeVoiceProfileName = voiceState.profiles
+                                    .firstOrNull { it.id == voiceState.activeProfileId }?.name ?: "خودم",
                                 onSaveAlarm = { viewModel.saveAlarm(it) },
                                 onToggleAlarm = { id, enabled -> viewModel.toggleAlarm(id, enabled) },
                                 onDeleteAlarm = { viewModel.deleteAlarm(it) },
@@ -350,6 +511,9 @@ fun Saat24App(viewModel: ClockViewModel = viewModel()) {
                                 onBezelColorChange = { viewModel.setBezelColor(it) },
                                 onShowSunArcChange = { viewModel.setShowSunArc(it) },
                                 onHourlyChimeChange = { viewModel.setHourlyChimeEnabled(it) },
+                                onHourlyChimeStyleChange = { viewModel.setHourlyChimeStyle(it) },
+                                onHourlyChimeVolumeChange = { viewModel.setHourlyChimeVolume(it) },
+                                onPreviewHourlyChime = { viewModel.previewHourlyChime() },
                                 onMarketAlertsChange = { enabled ->
                                     if (enabled) requestNotificationPermission()
                                     viewModel.setMarketAlertsEnabled(enabled)

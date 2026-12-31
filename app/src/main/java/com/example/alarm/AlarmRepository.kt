@@ -34,7 +34,8 @@ class AlarmRepository(context: Context) {
                             minute = obj.getInt("minute").coerceIn(0, 59),
                             label = obj.optString("label", ""),
                             enabled = obj.optBoolean("enabled", true),
-                            repeatDays = days
+                            repeatDays = days,
+                            speakWithVoiceProfile = obj.optBoolean("voice_wake", false)
                         )
                     )
                 }
@@ -56,6 +57,7 @@ class AlarmRepository(context: Context) {
                     .put("label", item.label)
                     .put("enabled", item.enabled)
                     .put("days", daysArr)
+                    .put("voice_wake", item.speakWithVoiceProfile)
             )
         }
         prefs.edit().putString(KEY_ALARMS, arr.toString()).apply()

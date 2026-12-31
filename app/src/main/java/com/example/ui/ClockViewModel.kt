@@ -37,6 +37,7 @@ enum class AppTab {
     CLOCK,
     CALENDAR,
     ZONES,
+    VOICE,
     ALARMS,
     STYLE
 }
@@ -58,6 +59,9 @@ class ClockViewModel(application: Application) : AndroidViewModel(application) {
     private val _currentTab = MutableStateFlow(AppTab.CLOCK)
     val currentTab: StateFlow<AppTab> = _currentTab.asStateFlow()
 
+    private val _hourlyChimeExactAllowed = MutableStateFlow(HourlyChimeScheduler.canScheduleExact(appContext))
+    val hourlyChimeExactAllowed: StateFlow<Boolean> = _hourlyChimeExactAllowed.asStateFlow()
+
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val messages: SharedFlow<String> = _messages.asSharedFlow()
 
@@ -68,22 +72,39 @@ class ClockViewModel(application: Application) : AndroidViewModel(application) {
         if (preferences.value.marketAlertsEnabled) {
             MarketAlertScheduler.scheduleNext(appContext)
         }
+        // UI 1-second wall-clock ticker synced to :000ms
         viewModelScope.launch {
             while (isActive) {
                 val now = System.currentTimeMillis()
                 _currentTimeMillis.value = now
+                val waitMs = 1000L - (now % 1000L)
+                delay(waitMs.coerceAtLeast(80L))
+            }
+        }
+        // Dedicated exact top-of-hour beep synchronizer locked to the phone wall clock
+        viewModelScope.launch {
+            while (isActive) {
+                val now = System.currentTimeMillis()
+                val msToHour = HourlyChimeScheduler.msUntilNextTopOfHour(now)
+                delay(msToHour)
+                val exactNow = System.currentTimeMillis()
+                _currentTimeMillis.value = exactNow
                 if (preferences.value.hourlyChimeEnabled) {
-                    val cal = Calendar.getInstance().apply { timeInMillis = now }
-                    if (cal.get(Calendar.MINUTE) == 0 && cal.get(Calendar.SECOND) <= 2) {
-                        val chimed = HourlyChimeScheduler.triggerIfDue(appContext, now)
-                        if (chimed) {
-                            HourlyChimeScheduler.scheduleNext(appContext, now)
-                        }
+                    val chimed = HourlyChimeScheduler.triggerIfDue(appContext, exactNow)
+                    if (chimed) {
+                        HourlyChimeScheduler.scheduleNext(appContext, exactNow)
                     }
                 }
-                val waitMs = 1000L - (now % 1000L)
-                delay(waitMs.coerceAtLeast(100L))
+                delay(1_050L)
             }
+        }
+    }
+
+    fun refreshExactAlarmStatus() {
+        val allowed = HourlyChimeScheduler.canScheduleExact(appContext)
+        _hourlyChimeExactAllowed.value = allowed
+        if (preferences.value.hourlyChimeEnabled) {
+            HourlyChimeScheduler.scheduleNext(appContext)
         }
     }
 
@@ -155,13 +176,36 @@ class ClockViewModel(application: Application) : AndroidViewModel(application) {
     fun setHourlyChimeEnabled(enabled: Boolean) {
         updateAndSync { it.copy(hourlyChimeEnabled = enabled) }
         if (enabled) {
-            SeikoChimePlayer.playBeepAsync()
+            SeikoChimePlayer.playBeepAsync(
+                style = preferences.value.hourlyChimeStyle,
+                volume = preferences.value.hourlyChimeVolume
+            )
             HourlyChimeScheduler.scheduleNext(appContext)
-            _messages.tryEmit("بیپ سر ساعت (سیکو) فعال شد.")
+            val exactNote = if (HourlyChimeScheduler.canScheduleExact(appContext)) " (همگام دقیق با ساعت گوشی)" else ""
+            _messages.tryEmit("بیپ سر ساعت با صدای «${preferences.value.hourlyChimeStyle.labelFa}» فعال شد$exactNote.")
         } else {
             HourlyChimeScheduler.cancel(appContext)
             _messages.tryEmit("بیپ سر ساعت خاموش شد.")
         }
+        _hourlyChimeExactAllowed.value = HourlyChimeScheduler.canScheduleExact(appContext)
+    }
+
+    fun setHourlyChimeStyle(style: com.example.model.HourlyChimeStyle) {
+        updateAndSync { it.copy(hourlyChimeStyle = style) }
+        SeikoChimePlayer.playBeepAsync(style = style, volume = preferences.value.hourlyChimeVolume)
+        _messages.tryEmit("صدای بیپ سر ساعت روی «${style.labelFa}» تنظیم شد.")
+    }
+
+    fun setHourlyChimeVolume(volume: Float) {
+        val clamped = volume.coerceIn(0.05f, 1.0f)
+        updateAndSync { it.copy(hourlyChimeVolume = clamped) }
+    }
+
+    fun previewHourlyChime() {
+        SeikoChimePlayer.playBeepAsync(
+            style = preferences.value.hourlyChimeStyle,
+            volume = preferences.value.hourlyChimeVolume
+        )
     }
 
     fun toggleHourlyChime() {
@@ -346,7 +390,7 @@ class ClockViewModel(application: Application) : AndroidViewModel(application) {
         val ok = Saat24WidgetProvider.requestPinWidget(appContext, size)
         _messages.tryEmit(
             if (ok) "درخواست افزودن ویجت ${size.label} ارسال شد."
-            else "برای افزودن ویجت ${size.label}، روی صفحه اصلی نگه دارید و «24» را انتخاب کنید."
+            else "برای افزودن ویجت ${size.label}، روی صفحه اصلی نگه دارید و «ساعت ۲۴» را انتخاب کنید."
         )
         return ok
     }

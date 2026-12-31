@@ -47,6 +47,8 @@ import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.AttachMoney
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.MicOff
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.RotateLeft
@@ -128,6 +130,11 @@ fun MainClockScreen(
     onOpenStyleTab: () -> Unit,
     onPinWidgetClick: () -> Unit,
     onToggleForexHalos: () -> Unit,
+    onVoiceAssistantClick: () -> Unit,
+    onOpenVoiceTab: () -> Unit,
+    isAssistantEnabled: Boolean = true,
+    isVoiceListening: Boolean = false,
+    isVoiceSpeaking: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val isNightstand = preferences.isNightstandMode
@@ -622,6 +629,128 @@ fun MainClockScreen(
                     }
                 }
 
+                // Always-accessible center pair: Hourly Beep ON/OFF toggle + Voice Time Assistant Mic
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = when {
+                            isNightstand && preferences.hourlyChimeEnabled -> Color(0x2A184D34)
+                            isNightstand -> Color(0x18182220)
+                            preferences.hourlyChimeEnabled -> MaterialTheme.colorScheme.primaryContainer
+                            else -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(
+                                alpha = if (controlsVisible) 0.94f else 0.72f
+                            )
+                        },
+                        shadowElevation = if (preferences.hourlyChimeEnabled && !isNightstand) 4.dp else 2.dp,
+                        modifier = Modifier
+                            .size(50.dp)
+                            .clip(CircleShape)
+                            .border(
+                                width = if (preferences.hourlyChimeEnabled) 1.8.dp else 1.dp,
+                                color = when {
+                                    isNightstand && preferences.hourlyChimeEnabled -> Color(0x8842E892)
+                                    isNightstand -> Color(0x33608070)
+                                    preferences.hourlyChimeEnabled -> MaterialTheme.colorScheme.primary
+                                    else -> MaterialTheme.colorScheme.outline.copy(
+                                        alpha = if (controlsVisible) 0.65f else 0.42f
+                                    )
+                                },
+                                shape = CircleShape
+                            )
+                            .clickable {
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                onToggleHourlyChime()
+                            }
+                            .testTag("quick_hourly_chime_toggle_button")
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = if (preferences.hourlyChimeEnabled) {
+                                    Icons.Rounded.NotificationsActive
+                                } else {
+                                    Icons.Outlined.NotificationsOff
+                                },
+                                contentDescription = if (preferences.hourlyChimeEnabled) {
+                                    "قطع بیپ سر ساعت"
+                                } else {
+                                    "وصل بیپ سر ساعت"
+                                },
+                                tint = when {
+                                    isNightstand && preferences.hourlyChimeEnabled -> Color(0xFF6FFFB0)
+                                    isNightstand -> Color(0x6680A090)
+                                    preferences.hourlyChimeEnabled -> MaterialTheme.colorScheme.primary
+                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    }
+
+                    Surface(
+                        shape = CircleShape,
+                        color = when {
+                            isVoiceListening -> MaterialTheme.colorScheme.primary
+                            isVoiceSpeaking -> Color(0xFF10B981)
+                            isNightstand -> Color(0x18182220)
+                            else -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(
+                                alpha = if (controlsVisible) 0.94f else 0.72f
+                            )
+                        },
+                        shadowElevation = if ((isVoiceListening || isVoiceSpeaking) && !isNightstand) 6.dp else 2.dp,
+                        modifier = Modifier
+                            .size(50.dp)
+                            .clip(CircleShape)
+                            .border(
+                                width = if (isVoiceListening || isVoiceSpeaking) 1.8.dp else 1.dp,
+                                color = when {
+                                    isVoiceListening -> MaterialTheme.colorScheme.primary
+                                    isVoiceSpeaking -> Color(0xFF10B981)
+                                    isNightstand -> Color(0x33608070)
+                                    else -> MaterialTheme.colorScheme.outline.copy(
+                                        alpha = if (controlsVisible) 0.65f else 0.42f
+                                    )
+                                },
+                                shape = CircleShape
+                            )
+                            .combinedClickable(
+                                onClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    onVoiceAssistantClick()
+                                },
+                                onLongClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    onOpenVoiceTab()
+                                }
+                            )
+                            .testTag("quick_voice_assistant_button")
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = when {
+                                    !isAssistantEnabled -> Icons.Rounded.MicOff
+                                    isVoiceSpeaking -> Icons.Rounded.GraphicEq
+                                    else -> Icons.Rounded.Mic
+                                },
+                                contentDescription = if (isAssistantEnabled) {
+                                    "دستیار صوتی ساعت فارسی"
+                                } else {
+                                    "دستیار صوتی غیرفعال است"
+                                },
+                                tint = when {
+                                    isVoiceListening || isVoiceSpeaking -> Color.White
+                                    !isAssistantEnabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+                                    isNightstand -> Color(0x886FFFB0)
+                                    else -> MaterialTheme.colorScheme.primary
+                                },
+                                modifier = Modifier.size(23.dp)
+                            )
+                        }
+                    }
+                }
+
                 // Nightstand / Super-LumiNova green bedside circular button
                 Surface(
                     shape = CircleShape,
@@ -1013,7 +1142,7 @@ fun MainClockScreen(
                         horizontalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         Text(
-                            text = "Vahidrum v1.2.1",
+                            text = "ساعت ۲۴ • Vahidrum v1.2.2",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
                         )

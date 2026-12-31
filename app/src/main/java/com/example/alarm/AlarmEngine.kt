@@ -20,6 +20,8 @@ import androidx.core.app.NotificationCompat
 import com.example.MainActivity
 import com.example.R
 import com.example.model.AlarmItem
+import com.example.voice.PersianTimeSpeaker
+import com.example.voice.VoiceProfileRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -28,21 +30,24 @@ import java.util.Calendar
 object AlarmPlayer {
     private var activeRingtone: Ringtone? = null
     private var activeVibrator: Vibrator? = null
+    private var activeSpeaker: PersianTimeSpeaker? = null
+    private var voiceWakeRunnable: Runnable? = null
     private val handler = Handler(Looper.getMainLooper())
     private val autoStopRunnable = Runnable { stop() }
 
     private val _ringingLabel = MutableStateFlow<String?>(null)
     val ringingLabel: StateFlow<String?> = _ringingLabel.asStateFlow()
 
-    fun start(context: Context, label: String) {
+    fun start(context: Context, label: String, speakWithVoice: Boolean = false) {
         stop()
+        val appContext = context.applicationContext
         _ringingLabel.value = label.ifBlank { "زنگ ساعت 24" }
 
         runCatching {
             val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
                 ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
                 ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-            val ringtone = RingtoneManager.getRingtone(context.applicationContext, uri)
+            val ringtone = RingtoneManager.getRingtone(appContext, uri)
             ringtone?.audioAttributes = AudioAttributes.Builder()
                 .setUsage(AudioAttributes.USAGE_ALARM)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
@@ -56,11 +61,11 @@ object AlarmPlayer {
 
         runCatching {
             val vib = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                val vm = context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
+                val vm = appContext.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
                 vm?.defaultVibrator
             } else {
                 @Suppress("DEPRECATION")
-                context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+                appContext.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
             }
             val pattern = longArrayOf(0, 600, 400, 600, 400)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -72,12 +77,46 @@ object AlarmPlayer {
             activeVibrator = vib
         }
 
+        val shouldSpeak = speakWithVoice &&
+            runCatching { VoiceProfileRepository(appContext).isAssistantEnabled() }.getOrDefault(false)
+        if (shouldSpeak) {
+            val speaker = PersianTimeSpeaker(appContext)
+            activeSpeaker = speaker
+            val runnable = object : Runnable {
+                override fun run() {
+                    if (activeSpeaker !== speaker) return
+                    setRingtoneVolume(0.22f)
+                    speaker.speakWakeAlarm(
+                        onComplete = {
+                            if (activeSpeaker === speaker) {
+                                setRingtoneVolume(1.0f)
+                                handler.postDelayed(this, 14_000L)
+                            }
+                        }
+                    )
+                }
+            }
+            voiceWakeRunnable = runnable
+            handler.postDelayed(runnable, 2_200L)
+        }
+
         handler.removeCallbacks(autoStopRunnable)
         handler.postDelayed(autoStopRunnable, 60_000L)
     }
 
+    private fun setRingtoneVolume(volume: Float) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            runCatching { activeRingtone?.volume = volume.coerceIn(0f, 1f) }
+        }
+    }
+
     fun stop() {
         handler.removeCallbacks(autoStopRunnable)
+        voiceWakeRunnable?.let { handler.removeCallbacks(it) }
+        voiceWakeRunnable = null
+        val speaker = activeSpeaker
+        activeSpeaker = null
+        runCatching { speaker?.release() }
         runCatching { activeRingtone?.stop() }
         activeRingtone = null
         runCatching { activeVibrator?.cancel() }
@@ -92,6 +131,7 @@ object AlarmScheduler {
     const val ACTION_ALARM_DISMISS = "com.aistudio.saat24.ACTION_ALARM_DISMISS"
     const val EXTRA_ALARM_ID = "alarm_id"
     const val EXTRA_ALARM_LABEL = "alarm_label"
+    const val EXTRA_ALARM_VOICE_WAKE = "alarm_voice_wake"
     const val NOTIFICATION_ID = 2424
 
     fun ensureChannel(context: Context) {
@@ -148,6 +188,7 @@ object AlarmScheduler {
             action = ACTION_ALARM_RING
             putExtra(EXTRA_ALARM_ID, alarm.id)
             putExtra(EXTRA_ALARM_LABEL, alarm.label)
+            putExtra(EXTRA_ALARM_VOICE_WAKE, alarm.speakWithVoiceProfile)
         }
         val pi = PendingIntent.getBroadcast(
             context,
@@ -208,6 +249,8 @@ class AlarmReceiver : BroadcastReceiver() {
 
                 val repo = AlarmRepository(context)
                 val matched = repo.loadSync().firstOrNull { it.id == alarmId }
+                val speakWithVoice = matched?.speakWithVoiceProfile
+                    ?: intent.getBooleanExtra(AlarmScheduler.EXTRA_ALARM_VOICE_WAKE, false)
                 if (matched != null) {
                     if (matched.repeatDays.isEmpty()) {
                         repo.setEnabled(matched.id, false)
@@ -217,7 +260,7 @@ class AlarmReceiver : BroadcastReceiver() {
                 }
 
                 AlarmScheduler.ensureChannel(context)
-                AlarmPlayer.start(context, label)
+                AlarmPlayer.start(context, label, speakWithVoice = speakWithVoice)
 
                 val openIntent = Intent(context, MainActivity::class.java).apply {
                     flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP

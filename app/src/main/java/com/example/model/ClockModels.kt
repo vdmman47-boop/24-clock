@@ -19,6 +19,21 @@ enum class DialBackground(val key: String) {
     }
 }
 
+enum class HourlyChimeStyle(
+    val key: String,
+    val labelFa: String,
+    val subtitleFa: String
+) {
+    SEIKO("seiko", "بوق سیکو", "دو بیپ کلاسیک ساعت دیجیتال"),
+    WOOD_CHIME("wood_chime", "زنگ چوبی ملایم", "نوای گرم و آرام زنگ چوبی"),
+    WALL_CLOCK("wall_clock", "تیک‌تاک دیواری", "تک‌ضرب نرم شبیه ساعت دیواری");
+
+    companion object {
+        fun fromKey(key: String?): HourlyChimeStyle =
+            entries.firstOrNull { it.key == key } ?: SEIKO
+    }
+}
+
 data class WorldZone(
     val id: String,
     val timeZoneId: String,
@@ -35,7 +50,8 @@ data class AlarmItem(
     val label: String = "",
     val enabled: Boolean = true,
     /** Calendar.SATURDAY .. Calendar.FRIDAY; empty set = one-time alarm */
-    val repeatDays: Set<Int> = emptySet()
+    val repeatDays: Set<Int> = emptySet(),
+    val speakWithVoiceProfile: Boolean = false
 ) {
     companion object {
         /** Ordered Saturday (شنبه) through Friday (جمعه) */
@@ -87,6 +103,8 @@ data class ClockPreferences(
     val bezelColorArgb: Long = DEFAULT_BEZEL_COLOR,
     val showSunArc: Boolean = true,
     val hourlyChimeEnabled: Boolean = false,
+    val hourlyChimeStyle: HourlyChimeStyle = HourlyChimeStyle.SEIKO,
+    val hourlyChimeVolume: Float = 0.85f,
     val quietHoursEnabled: Boolean = false,
     val quietStartHour: Int = 23,
     val quietEndHour: Int = 7,

@@ -21,7 +21,8 @@ import java.util.Calendar
 enum class WidgetSize(val label: String) {
     SIZE_4X4("4×4"),
     SIZE_4X2("4×2"),
-    SIZE_2X2("2×2")
+    SIZE_2X2("2×2"),
+    VOICE_MIC("میکروفون")
 }
 
 class Saat24WidgetProvider : AppWidgetProvider() {
@@ -258,6 +259,7 @@ class Saat24WidgetProvider : AppWidgetProvider() {
                     WidgetSize.SIZE_4X4 -> Saat24WidgetProvider::class.java
                     WidgetSize.SIZE_4X2 -> Saat24Widget4x2Provider::class.java
                     WidgetSize.SIZE_2X2 -> Saat24Widget2x2Provider::class.java
+                    WidgetSize.VOICE_MIC -> Saat24VoiceWidgetProvider::class.java
                 }
                 manager.requestPinAppWidget(ComponentName(context, targetClass), null, null)
             }.getOrDefault(false)

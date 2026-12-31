@@ -1,14 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">24</string>
-    <string name="widget_name">ساعت 24 فارسی (4×4)</string>
+    <string name="app_name">ساعت ۲۴</string>
+    <string name="widget_name">ساعت ۲۴ فارسی (4×4)</string>
     <string name="widget_description">نمایشگر 24 و 12 ساعته تک‌عقربه‌ای با ساعت‌های منطقه‌ای، تاریخ شمسی و پس‌زمینه دلخواه (4×4)</string>
-    <string name="widget_4x2_name">ساعت 24 افقی (4×2)</string>
+    <string name="widget_4x2_name">ساعت ۲۴ افقی (4×2)</string>
     <string name="widget_4x2_description">ساعت آنالوگ با تاریخ شمسی، طلوع و غروب و سه ساعت منطقه‌ای (4×2)</string>
-    <string name="widget_2x2_name">ساعت 24 کوچک (2×2)</string>
+    <string name="widget_2x2_name">ساعت ۲۴ کوچک (2×2)</string>
     <string name="widget_2x2_description">ساعت آنالوگ تک‌عقربه‌ای جمع‌وجور با قابلیت شفاف و شیشه‌ای (2×2)</string>
+    <string name="widget_voice_name">میکروفون دستیار ساعت ۲۴</string>
+    <string name="widget_voice_description">دکمه سریع اجرای دستیار صوتی آفلاین برای پرسیدن ساعت، تاریخ یا بازار با یک لمس</string>
+    <string name="widget_voice_label">دستیار ساعت ۲۴</string>
+    <string name="widget_voice_hint">آفلاین • لمس برای پرسش</string>
     <string name="nav_clock">ساعت</string>
     <string name="nav_zones">مناطق</string>
+    <string name="nav_voice">دستیار</string>
     <string name="nav_style">ظاهر</string>
     <string name="add_zone">افزودن منطقه زمانی</string>
     <string name="zones_limit_hint">حداکثر ۵ ساعت منطقه‌ای</string>
@@ -17,7 +22,7 @@
     <string name="pick_photo">انتخاب عکس شخصی</string>
     <string name="remove_photo">حذف عکس</string>
     <string name="pin_widget">افزودن ویجت 4×4</string>
-    <string name="pin_widget_fallback">برای افزودن ویجت، روی صفحه اصلی نگه دارید و «24» را انتخاب کنید.</string>
+    <string name="pin_widget_fallback">برای افزودن ویجت، روی صفحه اصلی نگه دارید و «ساعت ۲۴» را انتخاب کنید.</string>
     <string name="pin_widget_sent">درخواست افزودن ویجت ارسال شد.</string>
     <string name="theme_dark">حالت تاریک</string>
     <string name="theme_light">حالت روشن</string>
@@ -28,9 +33,9 @@
     <string name="bg_faravahar">فروهر</string>
     <string name="bg_custom">عکس شخصی</string>
     <string name="mode_12_hour">حالت 12 ساعته</string>
-    <string name="creator_credit">سازنده برنامه: Vahidrum v1.2.1</string>
+    <string name="creator_credit">سازنده برنامه: Vahidrum v1.2.2</string>
     <string name="play_store_url">https://play.google.com/store/apps/details?id=com.aistudio.saat24.persia</string>
-    <string name="share_app_text">ساعت 24 فارسی — ساعت آنالوگ و دیجیتال با ساعت‌های جهانی، تقویم شمسی و نمایش بازارهای مالی:\nhttps://play.google.com/store/apps/details?id=com.aistudio.saat24.persia</string>
+    <string name="share_app_text">ساعت ۲۴ فارسی — ساعت آنالوگ و دیجیتال با دستیار صوتی فارسی، ساعت‌های جهانی، تقویم شمسی و نمایش بازارهای مالی:\nhttps://play.google.com/store/apps/details?id=com.aistudio.saat24.persia</string>
     <string name="overlay_opacity">شدت ترکیب روز و شب</string>
     <string name="show_persian_digits">اعداد فارسی</string>
     <string name="show_day_night_split">نمایش نیم‌دایره روز و شب</string>

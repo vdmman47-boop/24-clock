@@ -768,7 +768,7 @@ object ClockDialRenderer {
                 textAlign = Paint.Align.CENTER
                 color = textMuted
             }
-            canvas.drawText("Vahidrum v1.2.1", cx, (zTop + zBottom) / 2f, hintPaint)
+            canvas.drawText("Vahidrum v1.2.2", cx, (zTop + zBottom) / 2f, hintPaint)
         }
 
         return bitmap

@@ -8,6 +8,7 @@ import android.media.ExifInterface
 import android.net.Uri
 import com.example.model.ClockPreferences
 import com.example.model.DialBackground
+import com.example.model.HourlyChimeStyle
 import com.example.model.WorldZone
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -70,6 +71,8 @@ class ClockPreferencesRepository(private val context: Context) {
         val bezelColorArgb = prefs.getLong(KEY_BEZEL_COLOR, ClockPreferences.DEFAULT_BEZEL_COLOR)
         val showSunArc = prefs.getBoolean(KEY_SHOW_SUN_ARC, true)
         val hourlyChimeEnabled = prefs.getBoolean(KEY_HOURLY_CHIME, false)
+        val hourlyChimeStyle = HourlyChimeStyle.fromKey(prefs.getString(KEY_HOURLY_CHIME_STYLE, HourlyChimeStyle.SEIKO.key))
+        val hourlyChimeVolume = prefs.getFloat(KEY_HOURLY_CHIME_VOLUME, 0.85f).coerceIn(0.05f, 1.0f)
         val quietHoursEnabled = prefs.getBoolean(KEY_QUIET_HOURS_ENABLED, false)
         val quietStartHour = prefs.getInt(KEY_QUIET_START_HOUR, 23).coerceIn(0, 23)
         val quietEndHour = prefs.getInt(KEY_QUIET_END_HOUR, 7).coerceIn(0, 23)
@@ -94,6 +97,8 @@ class ClockPreferencesRepository(private val context: Context) {
             bezelColorArgb = bezelColorArgb,
             showSunArc = showSunArc,
             hourlyChimeEnabled = hourlyChimeEnabled,
+            hourlyChimeStyle = hourlyChimeStyle,
+            hourlyChimeVolume = hourlyChimeVolume,
             quietHoursEnabled = quietHoursEnabled,
             quietStartHour = quietStartHour,
             quietEndHour = quietEndHour,
@@ -129,6 +134,8 @@ class ClockPreferencesRepository(private val context: Context) {
             .putLong(KEY_BEZEL_COLOR, data.bezelColorArgb)
             .putBoolean(KEY_SHOW_SUN_ARC, data.showSunArc)
             .putBoolean(KEY_HOURLY_CHIME, data.hourlyChimeEnabled)
+            .putString(KEY_HOURLY_CHIME_STYLE, data.hourlyChimeStyle.key)
+            .putFloat(KEY_HOURLY_CHIME_VOLUME, data.hourlyChimeVolume.coerceIn(0.05f, 1.0f))
             .putBoolean(KEY_QUIET_HOURS_ENABLED, data.quietHoursEnabled)
             .putInt(KEY_QUIET_START_HOUR, data.quietStartHour)
             .putInt(KEY_QUIET_END_HOUR, data.quietEndHour)
@@ -262,6 +269,8 @@ class ClockPreferencesRepository(private val context: Context) {
         private const val KEY_BEZEL_COLOR = "bezel_color_argb"
         private const val KEY_SHOW_SUN_ARC = "show_sun_arc"
         private const val KEY_HOURLY_CHIME = "hourly_chime_enabled"
+        private const val KEY_HOURLY_CHIME_STYLE = "hourly_chime_style"
+        private const val KEY_HOURLY_CHIME_VOLUME = "hourly_chime_volume"
         private const val KEY_QUIET_HOURS_ENABLED = "quiet_hours_enabled"
         private const val KEY_QUIET_START_HOUR = "quiet_start_hour"
         private const val KEY_QUIET_END_HOUR = "quiet_end_hour"
