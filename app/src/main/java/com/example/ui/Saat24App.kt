@@ -1,7 +1,9 @@
 package com.example.ui
 
 import android.Manifest
+import android.app.Activity
 import android.os.Build
+import android.speech.RecognizerIntent
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -162,6 +164,17 @@ fun Saat24App(
         viewModel.refreshExactAlarmStatus()
     }
 
+    val systemVoiceDialogLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val matches = result.data
+                ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                .orEmpty()
+            voiceViewModel.handleSystemVoiceResult(matches)
+        }
+    }
+
     LaunchedEffect(Unit) {
         viewModel.messages.collect { message ->
             snackbarHostState.showSnackbar(message)
@@ -170,6 +183,15 @@ fun Saat24App(
     LaunchedEffect(Unit) {
         voiceViewModel.events.collect { message ->
             snackbarHostState.showSnackbar(message)
+        }
+    }
+    LaunchedEffect(Unit) {
+        voiceViewModel.voiceDialogRequests.collect { intent ->
+            runCatching {
+                systemVoiceDialogLauncher.launch(intent)
+            }.onFailure {
+                voiceViewModel.onSystemVoiceDialogUnavailable()
+            }
         }
     }
 

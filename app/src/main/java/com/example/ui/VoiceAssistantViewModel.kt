@@ -1,6 +1,7 @@
 package com.example.ui
 
 import android.app.Application
+import android.content.Intent
 import android.net.Uri
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
@@ -52,6 +53,9 @@ class VoiceAssistantViewModel(application: Application) : AndroidViewModel(appli
     private val _events = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val events: SharedFlow<String> = _events.asSharedFlow()
 
+    private val _voiceDialogRequests = MutableSharedFlow<Intent>(extraBufferCapacity = 2)
+    val voiceDialogRequests: SharedFlow<Intent> = _voiceDialogRequests.asSharedFlow()
+
     private val _smartState = MutableStateFlow(
         SmartAssistantUiState(
             smartAiEnabled = repository.isSmartAiEnabled(),
@@ -74,16 +78,25 @@ class VoiceAssistantViewModel(application: Application) : AndroidViewModel(appli
 
     private val listener = VoiceAssistantListener(
         context = appContext,
+        preferOfflineProvider = { !_smartState.value.smartAiEnabled },
+        smartQueriesEnabledProvider = { _uiState.value.smartQueriesEnabled },
         onListeningChanged = { listening ->
+            val smartOn = _smartState.value.smartAiEnabled
             _uiState.update { state ->
                 state.copy(
                     isListening = listening,
                     statusText = when {
                         !state.assistantEnabled -> "دستیار صوتی غیرفعال است"
-                        listening && state.wakeWordEnabled -> "در حال گوش دادن آفلاین… بگویید «ساعت»، «تاریخ» یا «بازار»"
-                        listening -> "گوش می‌دهم… بپرسید «ساعت چنده؟» یا «بازار لندن بازه؟»"
+                        listening && state.wakeWordEnabled ->
+                            if (smartOn) "در حال گوش دادن… بگویید «ساعت»، «تاریخ» یا «بازار»"
+                            else "در حال گوش دادن آفلاین… بگویید «ساعت»، «تاریخ» یا «بازار»"
+                        listening ->
+                            if (smartOn) "گوش می‌دهم… هر سؤالی به فارسی بپرسید"
+                            else "گوش می‌دهم… بپرسید «ساعت چنده؟» یا «بازار لندن بازه؟»"
                         state.isSpeakingTime -> state.lastSpokenSentence.ifBlank { "در حال پاسخ…" }
-                        else -> "آماده برای صدا زدن دستیار (آفلاین)"
+                        else ->
+                            if (smartOn) "آماده برای صدا زدن دستیار هوشمند"
+                            else "آماده برای صدا زدن دستیار (آفلاین)"
                     }
                 )
             }
@@ -98,6 +111,13 @@ class VoiceAssistantViewModel(application: Application) : AndroidViewModel(appli
         onErrorMessage = { msg ->
             _uiState.update { it.copy(statusText = msg) }
             _events.tryEmit(msg)
+        },
+        onContinuousModeStopped = {
+            repository.setWakeWordEnabled(false)
+            _uiState.update { it.copy(wakeWordEnabled = false, isListening = false) }
+        },
+        onFallbackToSystemDialog = { intent ->
+            _voiceDialogRequests.tryEmit(intent)
         }
     )
 
@@ -705,6 +725,7 @@ class VoiceAssistantViewModel(application: Application) : AndroidViewModel(appli
         if (state.recordingKey != null) {
             stopRecordingClip(save = false)
         }
+        stopAiSpeech()
         speaker.stop()
         recorder.stopPlayback()
         if (state.isListening && !state.wakeWordEnabled) {
@@ -712,6 +733,22 @@ class VoiceAssistantViewModel(application: Application) : AndroidViewModel(appli
             return
         }
         listener.startSingleShot()
+    }
+
+    fun handleSystemVoiceResult(matches: List<String>) {
+        val best = matches.firstOrNull { it.isNotBlank() }?.trim().orEmpty()
+        if (best.isEmpty()) {
+            _uiState.update { it.copy(statusText = "صدایی شنیده نشد؛ لطفاً دوباره امتحان کنید.") }
+            return
+        }
+        _uiState.update { it.copy(lastHeardText = best) }
+        handleVoiceQuery(best)
+    }
+
+    fun onSystemVoiceDialogUnavailable() {
+        val msg = "سرویس تشخیص گفتار فارسی روی گوشی یافت نشد؛ می‌توانید سؤال را تایپ کنید یا برنامه Google را فعال نمایید."
+        _uiState.update { it.copy(statusText = msg, isListening = false) }
+        _events.tryEmit(msg)
     }
 
     fun setAssistantEnabled(enabled: Boolean) {

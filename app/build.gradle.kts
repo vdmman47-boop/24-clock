@@ -16,7 +16,7 @@ android {
     applicationId = "com.aistudio.saat24.persia"
     minSdk = 24
     targetSdk = 37
-    versionCode = 7
+    versionCode = 8
     versionName = "1.2.2"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

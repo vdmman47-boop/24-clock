@@ -55,12 +55,18 @@ object VoiceQueryRouter {
         "clock"
     )
 
+    private val DIACRITICS_REGEX = Regex("[\\u0640\\u064B-\\u065F\\u0670]")
+    private val MULTI_SPACE_REGEX = Regex("\\s+")
+
     fun normalizePersian(raw: String): String = raw
         .trim()
         .lowercase()
         .replace('\u064A', '\u06CC') // Arabic Yeh -> Persian Yeh
         .replace('\u0643', '\u06A9') // Arabic Kaf -> Persian Kaf
         .replace('\u200C', ' ')      // ZWNJ -> space
+        .replace(DIACRITICS_REGEX, "")
+        .replace(MULTI_SPACE_REGEX, " ")
+        .trim()
 
     fun classify(rawTranscript: String, smartQueriesEnabled: Boolean = true): VoiceQueryIntent? {
         val text = normalizePersian(rawTranscript)
