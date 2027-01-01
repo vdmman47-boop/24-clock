@@ -135,22 +135,6 @@ fun Saat24App(
         }
     }
 
-    val exportProfileLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("application/zip")
-    ) { uri ->
-        if (uri != null) {
-            voiceViewModel.exportActiveProfile(uri)
-        }
-    }
-
-    val importProfileLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri != null) {
-            voiceViewModel.importProfile(uri)
-        }
-    }
-
     val requestNotificationPermission: () -> Unit = {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -474,23 +458,6 @@ fun Saat24App(
                                 onStartVoiceQuery = { voiceViewModel.triggerSingleVoiceListen() },
                                 onToggleWakeWord = { voiceViewModel.setWakeWordEnabled(it) },
                                 onToggleSpeakOnHour = { voiceViewModel.setSpeakOnHourEnabled(it) },
-                                onSelectProfile = { voiceViewModel.selectProfile(it) },
-                                onCreateProfile = { voiceViewModel.createProfile(it) },
-                                onRenameProfile = { id, name -> voiceViewModel.renameProfile(id, name) },
-                                onDeleteProfile = { voiceViewModel.deleteProfile(it) },
-                                onExportProfile = {
-                                    val activeName = voiceState.profiles
-                                        .firstOrNull { it.id == voiceState.activeProfileId }
-                                        ?.name?.replace(Regex("\\s+"), "_") ?: "voice"
-                                    exportProfileLauncher.launch("saat24_voice_${activeName}.zip")
-                                },
-                                onImportProfile = {
-                                    importProfileLauncher.launch(arrayOf("application/zip", "application/octet-stream"))
-                                },
-                                onStartRecording = { voiceViewModel.startRecordingClip(it) },
-                                onStopRecording = { voiceViewModel.stopRecordingClip(it) },
-                                onPlayClip = { voiceViewModel.playClip(it) },
-                                onDeleteClip = { voiceViewModel.deleteClip(it) },
                                 onEnsureMicPermission = ensureMicPermission,
                                 modifier = Modifier.weight(1f)
                             )

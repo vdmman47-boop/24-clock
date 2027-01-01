@@ -847,7 +847,7 @@ class VoiceAssistantViewModel(application: Application) : AndroidViewModel(appli
             it.copy(
                 wakeWordEnabled = false,
                 isListening = false,
-                statusText = "برای ضبط صدا و گوش دادن، مجوز میکروفون لازم است."
+                statusText = "برای گوش دادن و پرسیدن صوتی، مجوز میکروفون لازم است."
             )
         }
         _events.tryEmit("مجوز میکروفون داده نشد.")
