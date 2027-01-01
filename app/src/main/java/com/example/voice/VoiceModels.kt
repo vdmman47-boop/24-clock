@@ -68,6 +68,7 @@ enum class VoiceClipKey(
     T_50("پنجاه", "پنجاه", VoiceClipCategory.TENS);
 
     val fileName: String get() = "${name.lowercase()}.m4a"
+    val wavFileName: String get() = "${name.lowercase()}.wav"
 
     companion object {
         fun fromNumber(n: Int): VoiceClipKey? = when (n) {

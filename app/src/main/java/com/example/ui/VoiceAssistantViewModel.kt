@@ -1,9 +1,18 @@
 package com.example.ui
 
 import android.app.Application
-import androidx.lifecycle.AndroidViewModel
 import android.net.Uri
+import android.util.Log
+import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.ai.AiAudioPlayer
+import com.example.ai.AiChatMessage
+import com.example.ai.AiResponseState
+import com.example.ai.AiVoicePackState
+import com.example.ai.AiVoicePersona
+import com.example.ai.GeminiAssistantService
+import com.example.ai.SmartAssistantUiState
+import com.example.model.AlarmItem
 import com.example.model.WorldZone
 import com.example.voice.PersianTimeSpeaker
 import com.example.voice.VoiceAssistantListener
@@ -13,7 +22,10 @@ import com.example.voice.VoiceProfileRepository
 import com.example.voice.VoiceQueryIntent
 import com.example.voice.VoiceQueryRouter
 import com.example.voice.VoiceRecorderHelper
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -23,20 +35,41 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.UUID
 
 class VoiceAssistantViewModel(application: Application) : AndroidViewModel(application) {
     private val appContext = application.applicationContext
     private val repository = VoiceProfileRepository(appContext)
     private val recorder = VoiceRecorderHelper(appContext)
     private val speaker = PersianTimeSpeaker(appContext)
+    private val geminiService = GeminiAssistantService()
+    private val aiAudioPlayer = AiAudioPlayer(appContext)
+
+    private var activeChatJob: Job? = null
+    private var activeTtsJob: Job? = null
+    private var activeDownloadJob: Job? = null
 
     private val _events = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val events: SharedFlow<String> = _events.asSharedFlow()
 
+    private val _smartState = MutableStateFlow(
+        SmartAssistantUiState(
+            smartAiEnabled = repository.isSmartAiEnabled(),
+            autoSpeakReplies = repository.isAutoSpeakAiReplies(),
+            selectedPersona = repository.getSelectedAiPersona()
+        )
+    )
+    val smartState: StateFlow<SmartAssistantUiState> = _smartState.asStateFlow()
+
     private var currentZones: List<WorldZone> = emptyList()
+    private var currentAlarms: List<AlarmItem> = emptyList()
 
     fun updateZones(zones: List<WorldZone>) {
         currentZones = zones
+    }
+
+    fun updateAlarms(alarms: List<AlarmItem>) {
+        currentAlarms = alarms
     }
 
     private val listener = VoiceAssistantListener(
@@ -193,7 +226,7 @@ class VoiceAssistantViewModel(application: Application) : AndroidViewModel(appli
         }
         listener.pauseTemporarily()
         speaker.stop()
-        val file = repository.clipFile(state.activeProfileId, key)
+        val file = repository.existingClipFile(state.activeProfileId, key) ?: return
         _uiState.update { it.copy(playingKey = key, isSpeakingTime = false) }
         val started = recorder.playFile(file) {
             _uiState.update { it.copy(playingKey = null) }
@@ -225,11 +258,352 @@ class VoiceAssistantViewModel(application: Application) : AndroidViewModel(appli
             _events.tryEmit("دستیار صوتی غیرفعال است؛ ابتدا آن را روشن کنید.")
             return
         }
+        if (_smartState.value.smartAiEnabled) {
+            askSmartAssistant(transcript)
+            return
+        }
         when (VoiceQueryRouter.classify(transcript, _uiState.value.smartQueriesEnabled)) {
             VoiceQueryIntent.DATE -> speakDateNow()
             VoiceQueryIntent.MARKET -> speakMarketStatusNow(transcript)
             else -> speakCurrentTimeNow()
         }
+    }
+
+    // ---- Smart Gemini AI & Neural Persian TTS ----
+
+    fun setSmartAiEnabled(enabled: Boolean) {
+        repository.setSmartAiEnabled(enabled)
+        if (!enabled) {
+            activeChatJob?.cancel()
+            activeTtsJob?.cancel()
+            aiAudioPlayer.stop()
+        }
+        _smartState.update {
+            it.copy(
+                smartAiEnabled = enabled,
+                responseState = if (enabled) it.responseState else AiResponseState.Idle,
+                isSynthesizingSpeech = false,
+                speakingMessageId = null
+            )
+        }
+        _events.tryEmit(
+            if (enabled) "حالت هوشمند Gemini فعال شد."
+            else "حالت هوشمند خاموش شد؛ دستیار روی حالت آفلاین است."
+        )
+    }
+
+    fun setAutoSpeakAiReplies(enabled: Boolean) {
+        repository.setAutoSpeakAiReplies(enabled)
+        _smartState.update { it.copy(autoSpeakReplies = enabled) }
+    }
+
+    fun selectAiPersona(persona: AiVoicePersona) {
+        repository.setSelectedAiPersona(persona)
+        _smartState.update { it.copy(selectedPersona = persona) }
+    }
+
+    fun clearAiChat() {
+        activeChatJob?.cancel()
+        stopAiSpeech()
+        _smartState.update {
+            it.copy(
+                messages = emptyList(),
+                responseState = AiResponseState.Idle
+            )
+        }
+    }
+
+    fun askSmartAssistant(rawQuestion: String) {
+        val question = rawQuestion.trim()
+        if (question.isEmpty()) return
+        if (!_uiState.value.assistantEnabled) {
+            _events.tryEmit("دستیار صوتی غیرفعال است؛ ابتدا آن را روشن کنید.")
+            return
+        }
+        if (!_smartState.value.smartAiEnabled) {
+            handleVoiceQuery(question)
+            return
+        }
+
+        stopAiSpeech()
+        speaker.stop()
+        recorder.stopPlayback()
+        listener.pauseTemporarily()
+        activeChatJob?.cancel()
+
+        val priorHistory = _smartState.value.messages
+        val userMsg = AiChatMessage(
+            id = "u_${UUID.randomUUID()}",
+            isUser = true,
+            text = question
+        )
+        _smartState.update {
+            it.copy(
+                messages = priorHistory + userMsg,
+                responseState = AiResponseState.Thinking
+            )
+        }
+        _uiState.update { it.copy(statusText = "در حال فکر کردن…") }
+
+        val contextualPrompt = geminiService.buildLiveContextPrompt(
+            userMessage = question,
+            epochMillis = System.currentTimeMillis(),
+            zones = currentZones,
+            alarms = currentAlarms
+        )
+
+        activeChatJob = viewModelScope.launch {
+            try {
+                val fullReply = geminiService.streamReply(
+                    history = priorHistory,
+                    contextualPrompt = contextualPrompt,
+                    onPartialText = { partial ->
+                        _smartState.update { state ->
+                            state.copy(responseState = AiResponseState.Streaming(partial))
+                        }
+                    }
+                )
+                if (fullReply.isBlank()) {
+                    val emptyMsg = "پاسخ خالی دریافت شد. لطفاً دوباره امتحان کنید."
+                    _smartState.update { it.copy(responseState = AiResponseState.Error(emptyMsg)) }
+                    _uiState.update { it.copy(statusText = emptyMsg) }
+                    return@launch
+                }
+
+                val aiMsg = AiChatMessage(
+                    id = "m_${UUID.randomUUID()}",
+                    isUser = false,
+                    text = fullReply
+                )
+                _smartState.update {
+                    it.copy(
+                        messages = it.messages + aiMsg,
+                        responseState = AiResponseState.Idle
+                    )
+                }
+                _uiState.update {
+                    it.copy(
+                        lastSpokenSentence = fullReply,
+                        statusText = fullReply
+                    )
+                }
+
+                if (_smartState.value.autoSpeakReplies) {
+                    speakAiMessage(aiMsg.id, fullReply)
+                } else {
+                    if (_uiState.value.assistantEnabled) listener.resumeIfContinuous()
+                }
+            } catch (e: TimeoutCancellationException) {
+                Log.e(TAG_VOICE_VM, "Gemini chat timed out", e)
+                val errText = "پاسخ‌دهی زمان‌بر شد. اتصال اینترنت را بررسی کرده و دوباره تلاش کنید."
+                _smartState.update { it.copy(responseState = AiResponseState.Error(errText)) }
+                _uiState.update { it.copy(statusText = errText) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG_VOICE_VM, "Gemini chat failed", e)
+                val errText = e.localizedMessage?.takeIf { it.isNotBlank() }
+                    ?: "خطا در ارتباط با هوش مصنوعی."
+                _smartState.update { it.copy(responseState = AiResponseState.Error(errText)) }
+                _uiState.update { it.copy(statusText = errText) }
+            }
+        }
+    }
+
+    fun previewAiPersona(persona: AiVoicePersona) {
+        selectAiPersona(persona)
+        val greeting = "سلام! من ${persona.displayNameFa} هستم، دستیار هوشمند ساعت ۲۴. در چه موردی کمکتان کنم؟"
+        speakAiMessage(messageId = "preview_${persona.voiceName}", text = greeting)
+    }
+
+    fun speakAiMessage(messageId: String, text: String) {
+        if (_smartState.value.speakingMessageId == messageId) {
+            stopAiSpeech()
+            return
+        }
+        stopAiSpeech()
+        speaker.stop()
+        recorder.stopPlayback()
+        listener.pauseTemporarily()
+
+        val persona = _smartState.value.selectedPersona
+        _smartState.update {
+            it.copy(
+                isSynthesizingSpeech = true,
+                speakingMessageId = messageId,
+                responseState = AiResponseState.Speaking(text)
+            )
+        }
+        _uiState.update { it.copy(isSpeakingTime = true) }
+
+        activeTtsJob = viewModelScope.launch {
+            try {
+                val audio = geminiService.synthesizePersianSpeech(
+                    textToSpeak = text,
+                    persona = persona,
+                    isSingleClipWord = false
+                )
+                _smartState.update { it.copy(isSynthesizingSpeech = false) }
+                aiAudioPlayer.playBytes(
+                    audioBytes = audio.bytes,
+                    extension = audio.extension,
+                    volume = _uiState.value.assistantVolume,
+                    onComplete = {
+                        _smartState.update {
+                            it.copy(
+                                isSynthesizingSpeech = false,
+                                speakingMessageId = null,
+                                responseState = if (it.responseState is AiResponseState.Speaking) AiResponseState.Idle else it.responseState
+                            )
+                        }
+                        _uiState.update { it.copy(isSpeakingTime = false) }
+                        if (_uiState.value.assistantEnabled) listener.resumeIfContinuous()
+                    },
+                    onError = { err ->
+                        Log.e(TAG_VOICE_VM, "AI audio playback failed", err)
+                        fallbackSpeakWithSystemTts(text, err.localizedMessage ?: "خطا در پخش صوتی.")
+                    }
+                )
+            } catch (e: TimeoutCancellationException) {
+                Log.e(TAG_VOICE_VM, "Gemini TTS timed out", e)
+                fallbackSpeakWithSystemTts(text, "تولید صدای هوشمند زمان‌بر شد؛ از صدای فارسی گوشی استفاده شد.")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG_VOICE_VM, "Gemini TTS failed", e)
+                fallbackSpeakWithSystemTts(text, e.localizedMessage ?: "تولید صدای هوشمند ناموفق بود.")
+            }
+        }
+    }
+
+    private fun fallbackSpeakWithSystemTts(text: String, note: String) {
+        _smartState.update {
+            it.copy(
+                isSynthesizingSpeech = false,
+                speakingMessageId = null,
+                responseState = AiResponseState.Error(note)
+            )
+        }
+        _events.tryEmit(note)
+        speaker.speakText(
+            sentence = GeminiAssistantService.cleanForSpeech(text),
+            onComplete = {
+                _uiState.update { it.copy(isSpeakingTime = false) }
+                if (_uiState.value.assistantEnabled) listener.resumeIfContinuous()
+            }
+        )
+    }
+
+    fun stopAiSpeech() {
+        activeTtsJob?.cancel()
+        activeTtsJob = null
+        aiAudioPlayer.stop()
+        _smartState.update {
+            it.copy(
+                isSynthesizingSpeech = false,
+                speakingMessageId = null,
+                responseState = if (it.responseState is AiResponseState.Speaking) AiResponseState.Idle else it.responseState
+            )
+        }
+        _uiState.update { it.copy(isSpeakingTime = false) }
+    }
+
+    fun downloadAiVoicePack(essentialOnly: Boolean) {
+        if (_smartState.value.voicePackState.isDownloading) return
+        val persona = _smartState.value.selectedPersona
+        val keys = GeminiAssistantService.buildClipDownloadList(essentialOnly)
+        val profile = repository.getOrCreateAiProfile(persona)
+        selectProfile(profile.id)
+
+        _smartState.update {
+            it.copy(
+                voicePackState = AiVoicePackState(
+                    isDownloading = true,
+                    completedCount = 0,
+                    totalCount = keys.size,
+                    currentLabelFa = keys.firstOrNull()?.labelFa.orEmpty(),
+                    lastError = null
+                )
+            )
+        }
+
+        activeDownloadJob = viewModelScope.launch {
+            var completed = 0
+            try {
+                for (key in keys) {
+                    _smartState.update {
+                        it.copy(
+                            voicePackState = it.voicePackState.copy(
+                                completedCount = completed,
+                                currentLabelFa = key.labelFa
+                            )
+                        )
+                    }
+                    val audio = geminiService.synthesizePersianSpeech(
+                        textToSpeak = key.spokenFa,
+                        persona = persona,
+                        isSingleClipWord = true
+                    )
+                    withContext(Dispatchers.IO) {
+                        val outFile = repository.wavClipFile(profile.id, key)
+                        outFile.writeBytes(audio.bytes)
+                    }
+                    completed++
+                    _uiState.update {
+                        it.copy(
+                            profiles = repository.loadProfiles(),
+                            activeProfileId = profile.id,
+                            recordedKeys = repository.recordedKeys(profile.id)
+                        )
+                    }
+                }
+                _smartState.update {
+                    it.copy(
+                        voicePackState = AiVoicePackState(
+                            isDownloading = false,
+                            completedCount = completed,
+                            totalCount = keys.size,
+                            currentLabelFa = "تکمیل شد",
+                            lastError = null
+                        )
+                    )
+                }
+                _events.tryEmit("بسته صدای «${persona.displayNameFa}» دانلود و ذخیره شد ($completed کلمه).")
+            } catch (e: CancellationException) {
+                _smartState.update {
+                    it.copy(
+                        voicePackState = AiVoicePackState(
+                            isDownloading = false,
+                            completedCount = completed,
+                            totalCount = keys.size,
+                            currentLabelFa = "متوقف شد"
+                        )
+                    )
+                }
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG_VOICE_VM, "Voice pack download failed at $completed/${keys.size}", e)
+                val errMsg = e.localizedMessage?.takeIf { it.isNotBlank() }
+                    ?: "خطا در دانلود صداهای فارسی."
+                _smartState.update {
+                    it.copy(
+                        voicePackState = AiVoicePackState(
+                            isDownloading = false,
+                            completedCount = completed,
+                            totalCount = keys.size,
+                            currentLabelFa = "",
+                            lastError = errMsg
+                        )
+                    )
+                }
+                _events.tryEmit(errMsg)
+            }
+        }
+    }
+
+    fun cancelVoicePackDownload() {
+        activeDownloadJob?.cancel()
+        activeDownloadJob = null
     }
 
     fun speakDateNow() {
@@ -445,9 +819,18 @@ class VoiceAssistantViewModel(application: Application) : AndroidViewModel(appli
     }
 
     fun stopAllAudio() {
+        activeChatJob?.cancel()
+        activeTtsJob?.cancel()
+        aiAudioPlayer.stop()
         recorder.release()
         speaker.stop()
         listener.stop()
+        _smartState.update {
+            it.copy(
+                isSynthesizingSpeech = false,
+                speakingMessageId = null
+            )
+        }
         _uiState.update {
             it.copy(
                 recordingKey = null,
@@ -472,8 +855,16 @@ class VoiceAssistantViewModel(application: Application) : AndroidViewModel(appli
 
     override fun onCleared() {
         super.onCleared()
+        activeChatJob?.cancel()
+        activeTtsJob?.cancel()
+        activeDownloadJob?.cancel()
+        aiAudioPlayer.release()
         recorder.release()
         speaker.release()
         listener.release()
+    }
+
+    companion object {
+        private const val TAG_VOICE_VM = "VoiceAssistantVM"
     }
 }

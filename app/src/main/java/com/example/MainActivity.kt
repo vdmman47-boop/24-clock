@@ -6,6 +6,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.mutableIntStateOf
+import com.example.ai.configureAppCheck
 import com.example.ui.Saat24App
 import com.example.widget.Saat24VoiceWidgetProvider
 import com.example.widget.Saat24WidgetProvider
@@ -15,6 +16,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        configureAppCheck(this, intent)
         enableEdgeToEdge()
         consumeVoiceLaunchIntent(intent)
         setContent {

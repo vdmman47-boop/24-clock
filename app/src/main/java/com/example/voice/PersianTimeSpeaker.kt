@@ -171,8 +171,8 @@ class PersianTimeSpeaker(private val context: Context) {
             }
         }
 
-        if (repository.hasClip(profileId, token)) {
-            val file = repository.clipFile(profileId, token)
+        val clipFile = repository.existingClipFile(profileId, token)
+        if (clipFile != null) {
             val vol = repository.getAssistantVolume()
             val started = runCatching {
                 val mp = MediaPlayer().apply {
@@ -183,7 +183,7 @@ class PersianTimeSpeaker(private val context: Context) {
                             .build()
                     )
                     setVolume(vol, vol)
-                    setDataSource(file.absolutePath)
+                    setDataSource(clipFile.absolutePath)
                     setOnCompletionListener {
                         releaseActivePlayer()
                         next()

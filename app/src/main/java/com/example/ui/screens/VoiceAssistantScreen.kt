@@ -36,6 +36,7 @@ import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AttachMoney
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -91,6 +92,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.ai.AiVoicePersona
+import com.example.ai.SmartAssistantUiState
 import com.example.model.HourlyChimeStyle
 import com.example.util.PersianCalendarUtil
 import com.example.voice.VoiceAssistantUiState
@@ -108,6 +111,7 @@ private sealed interface ClipFilter {
 @Composable
 fun VoiceAssistantScreen(
     uiState: VoiceAssistantUiState,
+    smartState: SmartAssistantUiState,
     epochMillis: Long,
     usePersianDigits: Boolean,
     hourlyChimeEnabled: Boolean,
@@ -123,6 +127,16 @@ fun VoiceAssistantScreen(
     onRequestExactAlarmRefresh: () -> Unit,
     onToggleAssistantEnabled: (Boolean) -> Unit,
     onToggleSmartQueries: (Boolean) -> Unit,
+    onToggleSmartAi: (Boolean) -> Unit,
+    onToggleAutoSpeakAi: (Boolean) -> Unit,
+    onSelectAiPersona: (AiVoicePersona) -> Unit,
+    onPreviewAiPersona: (AiVoicePersona) -> Unit,
+    onAskSmartAssistant: (String) -> Unit,
+    onSpeakAiMessage: (String, String) -> Unit,
+    onStopAiSpeech: () -> Unit,
+    onClearAiChat: () -> Unit,
+    onDownloadAiVoicePack: (Boolean) -> Unit,
+    onCancelVoicePackDownload: () -> Unit,
     onSpeakCurrentTime: () -> Unit,
     onSpeakDate: () -> Unit,
     onSpeakMarketStatus: () -> Unit,
@@ -206,16 +220,21 @@ fun VoiceAssistantScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
+                    val isSmartOnline = smartState.smartAiEnabled && uiState.assistantEnabled
                     Icon(
-                        imageVector = Icons.Rounded.CloudOff,
+                        imageVector = if (isSmartOnline) Icons.Rounded.AutoAwesome else Icons.Rounded.CloudOff,
                         contentDescription = null,
-                        tint = Color(0xFF10B981),
+                        tint = if (isSmartOnline) MaterialTheme.colorScheme.primary else Color(0xFF10B981),
                         modifier = Modifier.size(15.dp)
                     )
                     Text(
-                        text = "۱۰۰٪ آفلاین و بدون نیاز به اینترنت",
+                        text = if (isSmartOnline) {
+                            "هوشمند آنلاین (Gemini) + حالت آفلاین"
+                        } else {
+                            "۱۰۰٪ آفلاین و بدون نیاز به اینترنت"
+                        },
                         style = MaterialTheme.typography.labelMedium,
-                        color = Color(0xFF10B981)
+                        color = if (isSmartOnline) MaterialTheme.colorScheme.primary else Color(0xFF10B981)
                     )
                 }
             }
@@ -265,6 +284,25 @@ fun VoiceAssistantScreen(
                 )
             }
         }
+
+        // Smart Gemini AI Chat & Downloadable Persian Neural Voice Packs
+        SmartAssistantSection(
+            smartState = smartState,
+            assistantEnabled = uiState.assistantEnabled,
+            usePersianDigits = usePersianDigits,
+            onToggleSmartAi = onToggleSmartAi,
+            onToggleAutoSpeakAi = onToggleAutoSpeakAi,
+            onSelectAiPersona = onSelectAiPersona,
+            onPreviewAiPersona = onPreviewAiPersona,
+            onAskSmartAssistant = onAskSmartAssistant,
+            onSpeakAiMessage = onSpeakAiMessage,
+            onStopAiSpeech = onStopAiSpeech,
+            onClearAiChat = onClearAiChat,
+            onDownloadAiVoicePack = onDownloadAiVoicePack,
+            onCancelVoicePackDownload = onCancelVoicePackDownload,
+            onStartVoiceQuery = onStartVoiceQuery,
+            onEnsureMicPermission = onEnsureMicPermission
+        )
 
         // Hero Voice Orb Card
         Card(

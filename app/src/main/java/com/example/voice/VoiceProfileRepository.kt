@@ -1,6 +1,7 @@
 package com.example.voice
 
 import android.content.Context
+import com.example.ai.AiVoicePersona
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -125,6 +126,45 @@ class VoiceProfileRepository(private val context: Context) {
         prefs.edit().putFloat(KEY_ASSISTANT_VOLUME, volume.coerceIn(0.1f, 1.0f)).commit()
     }
 
+    fun isSmartAiEnabled(): Boolean = prefs.getBoolean(KEY_SMART_AI_ENABLED, true)
+
+    fun setSmartAiEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_SMART_AI_ENABLED, enabled).commit()
+    }
+
+    fun isAutoSpeakAiReplies(): Boolean = prefs.getBoolean(KEY_AUTO_SPEAK_AI, true)
+
+    fun setAutoSpeakAiReplies(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_AUTO_SPEAK_AI, enabled).commit()
+    }
+
+    fun getSelectedAiPersona(): AiVoicePersona =
+        AiVoicePersona.fromVoiceName(prefs.getString(KEY_AI_VOICE_PERSONA, AiVoicePersona.SARA.voiceName))
+
+    fun setSelectedAiPersona(persona: AiVoicePersona) {
+        prefs.edit().putString(KEY_AI_VOICE_PERSONA, persona.voiceName).commit()
+    }
+
+    fun getOrCreateAiProfile(persona: AiVoicePersona): VoiceProfile {
+        val targetId = "ai_${persona.voiceName.lowercase()}"
+        val profiles = loadProfiles()
+        val existing = profiles.firstOrNull { it.id == targetId }
+        if (existing != null) {
+            profileDir(existing.id).mkdirs()
+            setActiveProfileId(existing.id)
+            return existing
+        }
+        val created = VoiceProfile(
+            id = targetId,
+            name = persona.profileDisplayName,
+            createdAtMillis = System.currentTimeMillis()
+        )
+        profileDir(created.id).mkdirs()
+        saveProfiles(profiles + created)
+        setActiveProfileId(created.id)
+        return created
+    }
+
     /**
      * Exports a voice profile's metadata + all recorded .m4a clips to a local .zip stream (100% offline).
      * Returns the number of audio clips exported.
@@ -145,9 +185,9 @@ class VoiceProfileRepository(private val context: Context) {
             zos.closeEntry()
 
             VoiceClipKey.entries.forEach { key ->
-                val f = File(profileDir(profile.id), key.fileName)
-                if (f.exists() && f.length() > MIN_VALID_AUDIO_BYTES) {
-                    zos.putNextEntry(ZipEntry(key.fileName))
+                val f = existingClipFile(profile.id, key)
+                if (f != null) {
+                    zos.putNextEntry(ZipEntry(f.name))
                     f.inputStream().use { it.copyTo(zos) }
                     zos.closeEntry()
                     clipCount++
@@ -163,7 +203,12 @@ class VoiceProfileRepository(private val context: Context) {
      * Strictly whitelists entry names (Zip-Slip safe) and enforces per-file size limits.
      */
     fun importProfileFromZip(inputStream: InputStream): Result<VoiceProfile> = runCatching {
-        val allowedClipNames = VoiceClipKey.entries.associateBy { it.fileName }
+        val allowedClipNames = buildSet {
+            VoiceClipKey.entries.forEach {
+                add(it.fileName)
+                add(it.wavFileName)
+            }
+        }
         var importedName: String? = null
         val tempDir = File(context.cacheDir, "vp_import_${UUID.randomUUID().toString().take(8)}").apply { mkdirs() }
         var copiedClips = 0
@@ -180,7 +225,7 @@ class VoiceProfileRepository(private val context: Context) {
                                 val obj = JSONObject(String(bytes, Charsets.UTF_8))
                                 importedName = obj.optString("name").trim().take(24).ifEmpty { null }
                             }
-                            allowedClipNames.containsKey(entryName) -> {
+                            allowedClipNames.contains(entryName) -> {
                                 val outFile = File(tempDir, entryName)
                                 val bytes = readBounded(zis, MAX_CLIP_BYTES)
                                 if (bytes.size > MIN_VALID_AUDIO_BYTES) {
@@ -203,7 +248,7 @@ class VoiceProfileRepository(private val context: Context) {
             val newProfile = createProfile(profileName) ?: error("ساخت پروفایل ناموفق بود.")
             val targetDir = profileDir(newProfile.id).apply { mkdirs() }
             tempDir.listFiles()?.forEach { file ->
-                if (allowedClipNames.containsKey(file.name)) {
+                if (allowedClipNames.contains(file.name)) {
                     file.copyTo(File(targetDir, file.name), overwrite = true)
                 }
             }
@@ -234,23 +279,36 @@ class VoiceProfileRepository(private val context: Context) {
         return File(dir, key.fileName)
     }
 
-    fun hasClip(profileId: String, key: VoiceClipKey): Boolean {
-        val file = File(profileDir(profileId), key.fileName)
-        return file.exists() && file.length() > MIN_VALID_AUDIO_BYTES
+    fun wavClipFile(profileId: String, key: VoiceClipKey): File {
+        val dir = profileDir(profileId).apply { mkdirs() }
+        return File(dir, key.wavFileName)
     }
+
+    fun existingClipFile(profileId: String, key: VoiceClipKey): File? {
+        val dir = File(rootDir, sanitizeId(profileId))
+        if (!dir.exists()) return null
+        val m4a = File(dir, key.fileName)
+        if (m4a.exists() && m4a.length() > MIN_VALID_AUDIO_BYTES) return m4a
+        val wav = File(dir, key.wavFileName)
+        if (wav.exists() && wav.length() > MIN_VALID_AUDIO_BYTES) return wav
+        return null
+    }
+
+    fun hasClip(profileId: String, key: VoiceClipKey): Boolean =
+        existingClipFile(profileId, key) != null
 
     fun recordedKeys(profileId: String): Set<VoiceClipKey> {
         val dir = File(rootDir, sanitizeId(profileId))
         if (!dir.exists()) return emptySet()
         return VoiceClipKey.entries.filter { key ->
-            val f = File(dir, key.fileName)
-            f.exists() && f.length() > MIN_VALID_AUDIO_BYTES
+            existingClipFile(profileId, key) != null
         }.toSet()
     }
 
     fun deleteClip(profileId: String, key: VoiceClipKey) {
-        val file = File(profileDir(profileId), key.fileName)
-        runCatching { if (file.exists()) file.delete() }
+        val dir = profileDir(profileId)
+        runCatching { File(dir, key.fileName).takeIf { it.exists() }?.delete() }
+        runCatching { File(dir, key.wavFileName).takeIf { it.exists() }?.delete() }
     }
 
     private fun saveProfiles(profiles: List<VoiceProfile>) {
@@ -271,6 +329,9 @@ class VoiceProfileRepository(private val context: Context) {
         private const val KEY_WAKE_WORD_ENABLED = "wake_word_enabled"
         private const val KEY_SPEAK_ON_HOUR = "speak_on_hour_enabled"
         private const val KEY_ASSISTANT_VOLUME = "assistant_volume"
+        private const val KEY_SMART_AI_ENABLED = "smart_ai_enabled"
+        private const val KEY_AUTO_SPEAK_AI = "auto_speak_ai_replies"
+        private const val KEY_AI_VOICE_PERSONA = "ai_voice_persona"
         private const val MIN_VALID_AUDIO_BYTES = 200L
         private const val ZIP_META_ENTRY = "profile.json"
         private const val MAX_META_BYTES = 8 * 1024

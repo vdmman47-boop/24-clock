@@ -90,6 +90,7 @@ fun Saat24App(
     val currentTab by viewModel.currentTab.collectAsStateWithLifecycle()
     val hourlyChimeExactAllowed by viewModel.hourlyChimeExactAllowed.collectAsStateWithLifecycle()
     val voiceState by voiceViewModel.uiState.collectAsStateWithLifecycle()
+    val smartState by voiceViewModel.smartState.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
     var showControls by remember { mutableStateOf(false) }
@@ -158,6 +159,10 @@ fun Saat24App(
 
     LaunchedEffect(prefs.zones) {
         voiceViewModel.updateZones(prefs.zones)
+    }
+
+    LaunchedEffect(alarms) {
+        voiceViewModel.updateAlarms(alarms)
     }
 
     LaunchedEffect(openVoiceRequestId) {
@@ -437,6 +442,7 @@ fun Saat24App(
 
                             AppTab.VOICE -> VoiceAssistantScreen(
                                 uiState = voiceState,
+                                smartState = smartState,
                                 epochMillis = epochMillis,
                                 usePersianDigits = prefs.showPersianDigits,
                                 hourlyChimeEnabled = prefs.hourlyChimeEnabled,
@@ -452,6 +458,16 @@ fun Saat24App(
                                 onRequestExactAlarmRefresh = { viewModel.refreshExactAlarmStatus() },
                                 onToggleAssistantEnabled = { voiceViewModel.setAssistantEnabled(it) },
                                 onToggleSmartQueries = { voiceViewModel.setSmartQueriesEnabled(it) },
+                                onToggleSmartAi = { voiceViewModel.setSmartAiEnabled(it) },
+                                onToggleAutoSpeakAi = { voiceViewModel.setAutoSpeakAiReplies(it) },
+                                onSelectAiPersona = { voiceViewModel.selectAiPersona(it) },
+                                onPreviewAiPersona = { voiceViewModel.previewAiPersona(it) },
+                                onAskSmartAssistant = { voiceViewModel.askSmartAssistant(it) },
+                                onSpeakAiMessage = { id, text -> voiceViewModel.speakAiMessage(id, text) },
+                                onStopAiSpeech = { voiceViewModel.stopAiSpeech() },
+                                onClearAiChat = { voiceViewModel.clearAiChat() },
+                                onDownloadAiVoicePack = { voiceViewModel.downloadAiVoicePack(it) },
+                                onCancelVoicePackDownload = { voiceViewModel.cancelVoicePackDownload() },
                                 onSpeakCurrentTime = { voiceViewModel.speakCurrentTimeNow() },
                                 onSpeakDate = { voiceViewModel.speakDateNow() },
                                 onSpeakMarketStatus = { voiceViewModel.speakMarketStatusNow() },
